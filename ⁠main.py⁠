@@ -1,0 +1,91 @@
+import os
+import logging
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import Updater, CommandHandler, MessageHandler, Filters
+import yt_dlp
+
+logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
+
+TOKEN = os.environ.get("BOT_TOKEN")
+
+# اسم يوزر قناتك
+CHANNEL_USERNAME = "@abdallah66363004" 
+
+def check_subscription(bot, user_id):
+    """التحقق من اشتراك المستخدم في القناة"""
+    try:
+        member = bot.get_chat_member(chat_id=CHANNEL_USERNAME, user_id=user_id)
+        if member.status in ['creator', 'administrator', 'member']:
+            return True
+        return False
+    except Exception:
+        return False
+
+def send_force_sub_msg(update):
+    """رسالة الإجبار على الاشتراك"""
+    keyboard = [
+        [InlineKeyboardButton("📢 اشترك في القناة أولاً", url=f"https://t.me/{CHANNEL_USERNAME.replace('@', '')}")],
+    ]
+    reply_markup = InlineKeyboardMarkup(keyboard)
+    update.message.reply_text(
+        "⚠️ **عذراً عزيزي!**\n\nيجب عليك الاشتراك في قناة البوت أولاً لاستخدام خدمات التحميل.\n\nاشترك في القناة ثم أرسل رابط الفيديو مجدداً!",
+        reply_markup=reply_markup,
+        parse_mode="Markdown"
+    )
+
+def start(update, context):
+    user_id = update.effective_user.id
+    if not check_subscription(context.bot, user_id):
+        send_force_sub_msg(update)
+        return
+
+    update.message.reply_text("أهلاً بك! أرسل لي أي رابط فيديو وسأقوم بتحميله لك فوراً 🚀")
+
+def download_video(update, context):
+    user_id = update.effective_user.id
+    
+    # تحقق من الاشتراك قبل التحميل
+    if not check_subscription(context.bot, user_id):
+        send_force_sub_msg(update)
+        return
+
+    url = update.message.text
+    if not url.startswith("http"):
+        return
+    
+    msg = update.message.reply_text("⏳ جاري تحميل الفيديو...")
+    
+    ydl_opts = {
+        'format': 'best',
+        'outtmpl': 'video.mp4',
+        'max_filesize': 50000000,
+    }
+    
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            ydl.download([url])
+        
+        with open('video.mp4', 'rb') as video:
+            update.message.reply_video(video=video)
+            
+        msg.delete()
+        if os.path.exists('video.mp4'):
+            os.remove('video.mp4')
+            
+    except Exception:
+        msg.edit_text("❌ تعذر تحميل هذا الفيديو، تأكد من صحة الرابط أو حاول لاحقاً.")
+        if os.path.exists('video.mp4'):
+            os.remove('video.mp4')
+
+def main():
+    updater = Updater(TOKEN, use_context=True)
+    dp = updater.dispatcher
+
+    dp.add_handler(CommandHandler("start", start))
+    dp.add_handler(MessageHandler(Filters.text & ~Filters.command, download_video))
+
+    updater.start_polling()
+    updater.idle()
+
+if __name__ == '__main__':
+    main()
